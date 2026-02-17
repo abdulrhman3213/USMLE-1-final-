@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>مركز قيادة USMLE</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;900&display=swap');
+        
+        body {
+            font-family: 'Tajawal', sans-serif;
+        }
+
+        .stopwatch-glow {
+            text-shadow: 0 0 20px rgba(59, 130, 246, 0.5);
+        }
+
+        /* Custom scrollbar for better UI */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 10px;
+        }
+    </style>
+</head>
+<body class="bg-slate-50">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef, useMemo } = React;
+        
+        // Helper to render Lucide Icons in React context
+        const Icon = ({ name, size = 24, className = "", fill = "none" }) => {
+            const iconRef = useRef(null);
+            useEffect(() => {
+                if (window.lucide) {
+                    window.lucide.createIcons();
+                }
+            }, [name]);
+            return <i data-lucide={name} className={className} style={{ width: size, height: size, strokeWidth: 2 }}></i>;
+        };
+
+        const App = () => {
+            // --- Settings ---
+            const startDate = new Date('2026-02-18');
+            const targetDate = new Date('2026-09-15'); 
+            const totalBnBPages = 353;
+            const levelUpThreshold = 1000;
+            const totalUWQuestions = 3800; 
+            const totalClinicalTasks = 16 * 7 * 4; 
+
+            // --- State & Persistence ---
+            const [userStats, setUserStats] = useState(() => {
+                const saved = localStorage.getItem('usmle_tracker_stats_final_v3');
+                return saved ? JSON.parse(saved) : {
+                    xp: 0, 
+                    totalXpEarned: 0, 
+                    streak: 0,
+                    pagesRead: 0,
+                    totalUWDone: 0,
+                    totalClinicalDone: 0
+                };
+            });
+
+            const [dailyTasks, setDailyTasks] = useState(() => {
+                const saved = localStorage.getItem('usmle_daily_tasks_final_v3');
+                return saved ? JSON.parse(saved) : [
+                    { id: 1, category: 'USMLE', title: 'USMLE Base Block 1 (80 min)', goal: '6 صفحات / 36 شريحة', duration: 80, completed: false, xp: 80 },
+                    { id: 2, category: 'USMLE', title: 'USMLE Base Block 2 (80 min)', goal: '6 صفحات / 36 شريحة', duration: 80, completed: false, xp: 80 },
+                    { id: 3, category: 'USMLE', title: 'مراجعة ما تم مذاكرته أمس (40 min)', goal: 'مراجعة USMLE', duration: 40, completed: false, xp: 40 },
+                    { id: 4, category: 'Clinical', title: 'Clinical Block 1 - نظري (80 min)', goal: 'مذاكرة وحل كلينيكال', duration: 80, completed: false, xp: 80 },
+                    { id: 5, category: 'Clinical', title: 'Clinical Block 2 - عملي (80 min)', goal: 'مذاكرة وحل كلينيكال', duration: 80, completed: false, xp: 80 },
+                    { id: 6, category: 'Clinical', title: 'مراجعة Clinical أمس (40 min)', goal: 'مراجعة الكلينيكال', duration: 40, completed: false, xp: 40 },
+                    { id: 7, category: 'Review', title: 'ANKI (Prev Blocks) (60 min)', goal: 'تكرار متباعد', duration: 60, completed: false, xp: 60 },
+                    { id: 8, category: 'Clinical', title: 'Clinical Daily ANKI (30 min)', goal: 'مراجعة كلينيكال مركزة', duration: 30, completed: false, xp: 30 },
+                    { id: 9, category: 'UWorld', title: 'UW Block 1 (7 Qs) (50 min)', goal: 'مواضيع مختلطة', duration: 50, completed: false, xp: 50 },
+                    { id: 10, category: 'UWorld', title: 'UW Block 2 (7 Qs) (50 min)', goal: 'مواضيع مختلطة', duration: 50, completed: false, xp: 50 },
+                    { id: 11, category: 'UWorld', title: 'UW Block 3 (7 Qs) (50 min)', goal: 'مواضيع مختلطة', duration: 50, completed: false, xp: 50 },
+                    { id: 12, category: 'UWorld', title: 'UW Block 4 (7 Qs Random) (50 min)', goal: 'عشوائي شامل', duration: 50, completed: false, xp: 50 },
+                ];
+            });
+
+            const [stopwatchTime, setStopwatchTime] = useState(() => {
+                return parseInt(localStorage.getItem('usmle_stopwatch_time_final_v3') || '0');
+            });
+
+            const [notification, setNotification] = useState(null);
+            const [isStopwatchActive, setIsStopwatchActive] = useState(false);
+            const stopwatchRef = useRef(null);
+
+            useEffect(() => {
+                localStorage.setItem('usmle_tracker_stats_final_v3', JSON.stringify(userStats));
+                localStorage.setItem('usmle_daily_tasks_final_v3', JSON.stringify(dailyTasks));
+                localStorage.setItem('usmle_stopwatch_time_final_v3', stopwatchTime.toString());
+                if (window.lucide) window.lucide.createIcons();
+            }, [userStats, dailyTasks, stopwatchTime]);
+
+            useEffect(() => {
+                if (notification) {
+                    const timer = setTimeout(() => setNotification(null), 3000);
+                    return () => clearTimeout(timer);
+                }
+            }, [notification]);
+
+            useEffect(() => {
+                if (isStopwatchActive) {
+                    stopwatchRef.current = setInterval(() => setStopwatchTime(p => p + 1), 1000);
+                } else {
+                    clearInterval(stopwatchRef.current);
+                }
+                return () => clearInterval(stopwatchRef.current);
+            }, [isStopwatchActive]);
+
+            // --- Calculations ---
+            const level = Math.floor(userStats.totalXpEarned / levelUpThreshold) + 1;
+            const currentLevelProgress = (userStats.totalXpEarned % levelUpThreshold) / 10;
+            const daysRemaining = Math.max(0, Math.ceil((targetDate - new Date()) / (1000 * 60 * 60 * 24)));
+            const bnbPercentage = ((userStats.pagesRead / totalBnBPages) * 100).toFixed(1);
+            const uwPercentage = ((userStats.totalUWDone / totalUWQuestions) * 100).toFixed(1);
+            const clinicalPercentage = ((userStats.totalClinicalDone / totalClinicalTasks) * 100).toFixed(1);
+
+            const formatStopwatch = (s) => {
+                const hrs = Math.floor(s / 3600);
+                const mins = Math.floor((s % 3600) / 60);
+                const secs = s % 60;
+                return `${hrs > 0 ? hrs + ':' : ''}${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+            };
+
+            const rewards = [
+                { id: 1, title: "ساعة استرخاء تامة", cost: 200, icon: "moon" },
+                { id: 2, title: "حلقة مسلسل", cost: 600, icon: "tv" },
+                { id: 3, title: "ساعة ألعاب", cost: 1200, icon: "gamepad-2" },
+                { id: 4, title: "وجبة عشاء فاخرة", cost: 3000, icon: "utensils" },
+            ];
+
+            // --- Handlers ---
+            const toggleTask = (id) => {
+                setDailyTasks(prev => prev.map(task => {
+                    if (task.id === id) {
+                        const newState = !task.completed;
+                        setUserStats(s => ({ 
+                            ...s, 
+                            xp: newState ? s.xp + task.xp : Math.max(0, s.xp - task.xp),
+                            totalXpEarned: newState ? s.totalXpEarned + task.xp : s.totalXpEarned,
+                            totalUWDone: task.category === 'UWorld' ? (newState ? s.totalUWDone + 7 : s.totalUWDone - 7) : s.totalUWDone,
+                            pagesRead: task.id <= 2 ? (newState ? s.pagesRead + 6 : s.pagesRead - 6) : s.pagesRead,
+                            totalClinicalDone: task.category === 'Clinical' ? (newState ? s.totalClinicalDone + 1 : s.totalClinicalDone - 1) : s.totalClinicalDone
+                        }));
+                        return { ...task, completed: newState };
+                    }
+                    return task;
+                }));
+            };
+
+            const redeemReward = (reward) => {
+                if (userStats.xp >= reward.cost) {
+                    setUserStats(s => ({ ...s, xp: s.xp - reward.cost }));
+                    setNotification({ type: 'success', message: `تم استبدال "${reward.title}" بنجاح!` });
+                } else {
+                    setNotification({ type: 'error', message: 'رصيد XP غير كافٍ.' });
+                }
+            };
+
+            const resetDailyTasks = () => {
+                setDailyTasks(prev => prev.map(t => ({ ...t, completed: false })));
+                setUserStats(s => ({ ...s, streak: s.streak + 1 }));
+                setStopwatchTime(0);
+                setIsStopwatchActive(false);
+                setNotification({ type: 'success', message: 'يوم جديد سعيد! تم تصفير المهام.' });
+            };
+
+            return (
+                <div className="min-h-screen pb-32">
+                    {/* Notification */}
+                    {notification && (
+                        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 w-full max-w-xs transition-all">
+                            <div className={`p-4 rounded-2xl shadow-2xl flex items-center gap-3 border ${notification.type === 'success' ? 'bg-emerald-500 text-white border-emerald-400' : 'bg-red-500 text-white border-red-400'}`}>
+                                <Icon name={notification.type === 'success' ? "check-circle" : "alert-circle"} size={20} />
+                                <p className="text-xs font-bold">{notification.message}</p>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Header */}
+                    <header className="bg-white border-b sticky top-0 z-30 shadow-sm">
+                        <div className="max-w-4xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-4">
+                            <div className="flex items-center gap-3">
+                                <div className="w-12 h-12 bg-blue-600 rounded-2xl flex items-center justify-center text-white shadow-lg">
+                                    <Icon name="trophy" size={24} />
+                                </div>
+                                <div>
+                                    <h1 className="text-xl font-bold text-slate-800 leading-tight">مركز قيادة USMLE</h1>
+                                    <div className="flex items-center gap-2 text-sm text-slate-500">
+                                        <span className="font-bold text-blue-600">المستوى {level}</span>
+                                        <div className="w-24 h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                                            <div className="h-full bg-blue-500 transition-all duration-500" style={{ width: `${currentLevelProgress}%` }}></div>
+                                        </div>
+                                        <div className="flex items-center gap-1 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-100">
+                                            <Icon name="zap" size={12} className="text-amber-500" />
+                                            <span className="font-mono text-xs font-black text-amber-700">{userStats.xp} رصيد</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div className="flex items-center gap-4">
+                                <div className="flex flex-col items-center px-3 py-1 bg-orange-50 text-orange-600 rounded-lg border border-orange-100">
+                                    <Icon name="flame" size={18} />
+                                    <span className="text-xs font-bold">{userStats.streak} يوم</span>
+                                </div>
+                                <div className="text-left">
+                                    <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">متبقي للامتحان</p>
+                                    <p className="text-lg font-black text-blue-700">{daysRemaining} يوم</p>
+                                </div>
+                            </div>
+                        </div>
+                    </header>
+
+                    <main className="max-w-4xl mx-auto px-4 mt-8 space-y-8">
+                        {/* Overall Progress */}
+                        <section className="bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-sm">
+                            <h2 className="text-xl font-black flex items-center gap-2 mb-6 text-slate-800">
+                                <Icon name="bar-chart-3" className="text-blue-600" /> التقدم العام (تراكمي)
+                            </h2>
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                <div className="bg-orange-50/50 p-4 rounded-3xl border border-orange-100">
+                                    <p className="text-[10px] text-orange-600 font-black mb-1">UWorld (3800 Q)</p>
+                                    <p className="text-2xl font-black text-orange-700">{userStats.totalUWDone} <span className="text-[10px] font-normal text-slate-400">/ 3800</span></p>
+                                    <div className="w-full h-2 bg-white rounded-full mt-3 overflow-hidden">
+                                        <div className="h-full bg-orange-500" style={{ width: `${uwPercentage}%` }}></div>
+                                    </div>
+                                </div>
+                                <div className="bg-emerald-50/50 p-4 rounded-3xl border border-emerald-100">
+                                    <p className="text-[10px] text-emerald-600 font-black mb-1">BnB (353 P)</p>
+                                    <p className="text-2xl font-black text-emerald-700">{userStats.pagesRead} <span className="text-[10px] font-normal text-slate-400">/ 353</span></p>
+                                    <div className="w-full h-2 bg-white rounded-full mt-3 overflow-hidden">
+                                        <div className="h-full bg-emerald-500" style={{ width: `${bnbPercentage}%` }}></div>
+                                    </div>
+                                </div>
+                                <div className="bg-blue-50/50 p-4 rounded-3xl border border-blue-100">
+                                    <div className="flex justify-between items-center mb-1">
+                                        <p className="text-[10px] font-black text-blue-600">الكلينيكال (16 أسبوعاً)</p>
+                                        <span className="text-[9px] bg-white px-1.5 py-0.5 rounded-full text-blue-500 font-bold">{clinicalPercentage}%</span>
+                                    </div>
+                                    <p className="text-2xl font-black text-blue-700">{userStats.totalClinicalDone} <span className="text-[10px] font-normal text-slate-400">/ {totalClinicalTasks}</span></p>
+                                    <div className="w-full h-2 bg-white rounded-full mt-3 overflow-hidden">
+                                        <div className="h-full bg-blue-600" style={{ width: `${clinicalPercentage}%` }}></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </section>
+
+                        {/* Stopwatch */}
+                        <section className="bg-slate-900 text-white p-6 rounded-[2.5rem] shadow-xl border-b-8 border-blue-600">
+                            <div className="flex flex-col md:flex-row items-center justify-between gap-6 text-center md:text-right">
+                                <div>
+                                    <h3 className="text-blue-400 font-black text-xl mb-1 flex items-center justify-center md:justify-start gap-2">
+                                        <Icon name="timer" size={20} /> Stopwatch
+                                    </h3>
+                                    <p className="text-slate-400 text-xs italic">سجل وقت التركيز الفعلي الآن</p>
+                                </div>
+                                <div className="text-7xl font-black font-mono tracking-tighter stopwatch-glow">
+                                    {formatStopwatch(stopwatchTime)}
+                                </div>
+                                <div className="flex items-center gap-3">
+                                    <button onClick={() => setIsStopwatchActive(!isStopwatchActive)} className={`w-16 h-16 rounded-full flex items-center justify-center transition-all ${isStopwatchActive ? 'bg-amber-500' : 'bg-emerald-500 hover:scale-105'}`}>
+                                        <Icon name={isStopwatchActive ? "pause" : "play"} size={32} />
+                                    </button>
+                                    <button onClick={() => { setStopwatchTime(0); setIsStopwatchActive(false); }} className="w-12 h-12 bg-slate-800 rounded-full flex items-center justify-center">
+                                        <Icon name="rotate-ccw" size={22} />
+                                    </button>
+                                </div>
+                            </div>
+                        </section>
+
+                        {/* Tasks */}
+                        <section>
+                            <div className="flex items-center justify-between mb-4 px-2">
+                                <h2 className="text-2xl font-black flex items-center gap-2 text-slate-800">
+                                    <Icon name="calendar-days" className="text-blue-600" /> المهام اليومية
+                                </h2>
+                                <button onClick={resetDailyTasks} className="text-xs flex items-center gap-2 bg-white border border-slate-200 px-4 py-2 rounded-2xl text-slate-600 hover:bg-slate-50 font-black">
+                                    <Icon name="rotate-ccw" size={14} /> تصفير اليوم
+                                </button>
+                            </div>
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                {dailyTasks.map((task) => (
+                                    <button key={task.id} onClick={() => toggleTask(task.id)} className={`flex items-center gap-4 p-5 rounded-[2rem] border transition-all text-right ${task.completed ? 'bg-slate-100 opacity-60' : 'bg-white shadow-sm'}`}>
+                                        <div className={task.completed ? 'text-emerald-500' : 'text-slate-300'}>
+                                            <Icon name={task.completed ? "check-circle" : "circle"} size={32} />
+                                        </div>
+                                        <div className="flex-1">
+                                            <span className={`text-[9px] font-black px-2 py-0.5 rounded-md mb-1 inline-block ${task.category === 'USMLE' ? 'bg-blue-100 text-blue-600' : task.category === 'Clinical' ? 'bg-purple-100 text-purple-600' : 'bg-orange-100 text-orange-600'}`}>
+                                                {task.category}
+                                            </span>
+                                            <h4 className={`font-black text-sm ${task.completed ? 'text-slate-400 line-through' : 'text-slate-800'}`}>{task.title}</h4>
+                                            <p className="text-[10px] text-slate-500">{task.goal}</p>
+                                        </div>
+                                    </button>
+                                ))}
+                            </div>
+                        </section>
+
+                        {/* Store */}
+                        <section className="bg-white p-8 rounded-[3rem] border border-slate-100">
+                            <div className="flex items-center justify-between mb-6">
+                                <h3 className="text-xl font-black flex items-center gap-2"><Icon name="shopping-bag" className="text-yellow-500" /> متجر المكافآت</h3>
+                                <div className="flex items-center gap-1 bg-amber-50 px-3 py-1 rounded-full border border-amber-200">
+                                    <Icon name="zap" size={16} className="text-amber-500" />
+                                    <span className="font-black text-amber-700">{userStats.xp} XP متوفر</span>
+                                </div>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                {rewards.map((reward) => (
+                                    <div key={reward.id} className={`flex items-center justify-between p-5 rounded-3xl border ${userStats.xp >= reward.cost ? 'bg-white border-blue-200' : 'bg-slate-50 opacity-60'}`}>
+                                        <div className="flex items-center gap-4">
+                                            <div className={`w-12 h-12 rounded-2xl flex items-center justify-center ${userStats.xp >= reward.cost ? 'bg-blue-600 text-white' : 'bg-slate-200'}`}>
+                                                <Icon name={reward.icon} size={24} />
+                                            </div>
+                                            <div>
+                                                <p className="font-bold text-sm">{reward.title}</p>
+                                                <p className="text-[10px] text-slate-400 font-bold">التكلفة: {reward.cost} XP</p>
+                                            </div>
+                                        </div>
+                                        <button 
+                                            disabled={userStats.xp < reward.cost} 
+                                            onClick={() => redeemReward(reward)}
+                                            className={`px-4 py-2 rounded-xl text-[10px] font-black ${userStats.xp >= reward.cost ? 'bg-emerald-500 text-white' : 'bg-slate-200 text-slate-400'}`}
+                                        >
+                                            {userStats.xp >= reward.cost ? 'استبدال' : 'غير كافٍ'}
+                                        </button>
+                                    </div>
+                                ))}
+                            </div>
+                        </section>
+                    </main>
+
+                    {/* Footer Stats */}
+                    <footer className="fixed bottom-6 left-0 right-0 px-4 z-40">
+                        <div className="bg-white/95 backdrop-blur-md border border-slate-200 px-8 py-4 rounded-full shadow-2xl flex items-center justify-between max-w-lg mx-auto">
+                            <div className="text-center">
+                                <p className="text-[9px] text-slate-400 font-black">اليوم</p>
+                                <p className="font-black text-emerald-600 text-lg">{dailyTasks.filter(t => t.completed).length}/12</p>
+                            </div>
+                            <div className="h-8 w-px bg-slate-200"></div>
+                            <div className="text-center">
+                                <p className="text-[9px] text-slate-400 font-black">الكلينيكال</p>
+                                <p className="font-black text-blue-600 text-lg">{clinicalPercentage}%</p>
+                            </div>
+                            <div className="h-8 w-px bg-slate-200"></div>
+                            <div className="text-center">
+                                <p className="text-[9px] text-slate-400 font-black">رصيد XP</p>
+                                <p className="font-black text-amber-600 text-lg">{userStats.xp}</p>
+                            </div>
+                        </div>
+                    </footer>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
